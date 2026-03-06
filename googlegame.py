@@ -79,14 +79,21 @@ def load_audio():
 
 def play_music():
     if os.path.exists("music.wav"):
-        if not pygame.mixer.music.get_busy():  # Don't restart if already playing
-            pygame.mixer.music.load("music.wav")
-            pygame.mixer.music.set_volume(get_vol('music_volume'))
-            pygame.mixer.music.play(-1)
-
+        try:
+            # Check if music is already playing to avoid redundant loads
+            if not pygame.mixer.music.get_busy():
+                pygame.mixer.music.load("music.wav")
+                pygame.mixer.music.set_volume(get_vol('music_volume'))
+                pygame.mixer.music.play(-1)
+        except pygame.error:
+            print("Music system busy, skipping for this frame.")
 
 def stop_music():
-    pygame.mixer.music.stop()
+    try:
+        pygame.mixer.music.stop()
+        pygame.mixer.music.unload() # Releases the file handle
+    except:
+        pass
 
 
 load_audio()
@@ -478,23 +485,31 @@ splash_screen()
 program_running = True
 
 while program_running:
+    # Always clear events before entering a new menu state
+    pygame.event.pump()
+
     choice = main_menu()
 
     if choice == "play":
         in_session = True
         while in_session:
-            # game_loop() now handles play_music() internally at the start
+            # game_loop handles its own play_music() call
             lx, ly, win = game_loop()
 
-            # end_screen handles its own win/loss logic
+            # Show end screen
             result = end_screen(lx, ly, win)
 
             if result == "menu":
+                stop_music()  # Ensure everything is quiet
+                pygame.time.delay(100)  # Give the mixer a breath
+                pygame.event.clear()  # Toss out any accidental double-clicks
                 in_session = False
-                # Music will be restarted by the next call to main_menu()
             elif result == "retry":
-                # Loop continues, game_loop runs again
-                pass
+                stop_music()
+                pygame.time.delay(100)
+                pygame.event.clear()
+                # Loop continues back to game_loop()
+
     elif choice == "exit":
         program_running = False
 
