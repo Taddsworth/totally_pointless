@@ -51,14 +51,7 @@ click_sfx = pie_sfx = launcher_sfx = win_sfx = None
 
 def load_audio():
     global shoot_sfx, hurt_sfx, boss_hit_sfx, death_sfx, boss_shoot_sfx, click_sfx, pie_sfx, launcher_sfx, win_sfx
-    m_vol = get_vol('music_volume')
     s_vol = get_vol('sfx_volume')
-
-    # Updated to your new music file path
-    if os.path.exists("music.wav"):
-        pygame.mixer.music.load("music.wav")
-        pygame.mixer.music.set_volume(m_vol)
-        pygame.mixer.music.play(-1)
 
     files = {
         "shoot": "rocket.wav", "hurt": "hurt.wav", "boss_hit": "impact.wav",
@@ -84,6 +77,18 @@ def load_audio():
     win_sfx = try_load("win")
 
 
+def play_music():
+    if os.path.exists("music.wav"):
+        if not pygame.mixer.music.get_busy():  # Don't restart if already playing
+            pygame.mixer.music.load("music.wav")
+            pygame.mixer.music.set_volume(get_vol('music_volume'))
+            pygame.mixer.music.play(-1)
+
+
+def stop_music():
+    pygame.mixer.music.stop()
+
+
 load_audio()
 
 
@@ -106,31 +111,25 @@ def draw_button(text, x, y, w, h, inactive_color, active_color):
 
 def draw_plague_doctor(x, y, is_jumping, moving, dead, frame, armed):
     speed = 0.15
-    # Calculate regular walking swing
     swing = math.sin(frame * speed) * 15 if moving and not dead else 0
-
     color = GREEN if armed else BLACK
     if dead: y += 40; swing = 0
 
-    # 1. Torso/Cape
-    start_p = (x + 20, y + 10 if not dead else y + 20)
-    end_p = (x + 20 if not dead else x + 40, y + 30 if not dead else y + 20)
-    pygame.draw.line(screen, color, start_p, end_p, 2)
+    # Torso
+    pygame.draw.line(screen, color, (x + 20, y + 10 if not dead else y + 20),
+                     (x + 20 if not dead else x + 40, y + 30 if not dead else y + 20), 2)
 
-    # 2. THE RESTORED LEGS/JUMP ANIMATION
+    # Legs / Jump Animation
     torso_btm = (x + 20, y + 30)
     if not dead:
         if is_jumping:
-            # RESTORED: If jumping, legs are straight down/slightly pulled in
-            # This 'hangs' the character. We remove horizontal offset (swing).
-            pygame.draw.line(screen, color, torso_btm, (x + 13, y + 50), 2)  # Left leg
-            pygame.draw.line(screen, color, torso_btm, (x + 27, y + 50), 2)  # Right leg
+            pygame.draw.line(screen, color, torso_btm, (x + 13, y + 50), 2)
+            pygame.draw.line(screen, color, torso_btm, (x + 27, y + 50), 2)
         else:
-            # On the ground: normal swing or standing pose
             pygame.draw.line(screen, color, torso_btm, (x + 20 + swing, y + 50), 2)
             pygame.draw.line(screen, color, torso_btm, (x + 20 - swing, y + 50), 2)
 
-    # 3. Head (remains unchanged)
+    # Head
     head_x, head_y = (x + 20 if not dead else x - 10, y - 2 if not dead else y + 20)
     pygame.draw.circle(screen, DARK_GRAY, (head_x, head_y), 10)
     beak = [(head_x + 5, head_y + 4), (head_x + 5, head_y - 6), (head_x + 25, head_y + 7)]
@@ -139,7 +138,6 @@ def draw_plague_doctor(x, y, is_jumping, moving, dead, frame, armed):
 
 
 def draw_helicopter(x, y, frame, flash, enrage):
-    # Boss flashes red/orange if enraged
     base_color = (255, 100, 0) if enrage and (frame % 20 < 10) else DARK_GRAY
     c = WHITE if flash > 0 else base_color
     pygame.draw.ellipse(screen, c, (x, y, 60, 30))
@@ -232,25 +230,15 @@ def settings_menu():
         clock.tick(FPS)
 
 
-def main_menu():
-    while True:
-        screen.fill(WHITE)
-        t = font_large.render("Totally Pointless 3, the spinoff", True, BLACK)
-        screen.blit(t, (SCREEN_WIDTH // 2 - t.get_width() // 2, 80))
-        if draw_button("PLAY", SCREEN_WIDTH // 2 - 60, 180, 120, 40, GRAY, GREEN): return "play"
-        if draw_button("SETTINGS", SCREEN_WIDTH // 2 - 60, 240, 120, 40, GRAY, CYAN): settings_menu()
-        if draw_button("EXIT", SCREEN_WIDTH // 2 - 60, 300, 120, 40, GRAY, RED): return "exit"
-        for event in pygame.event.get():
-            if event.type == pygame.QUIT: pygame.quit(); sys.exit()
-        pygame.display.flip();
-        clock.tick(FPS)
-
-
 # --- 5. GAME ENGINE ---
 
 def game_loop():
+    # Restart music for a new session
+    play_music()
+
     px, py, pvy, hp, inv, frame = 100, SCREEN_HEIGHT - 110, 0, 3, 0, 0
     jump, armed, h_hp, h_f, h_t = False, False, 5, 0, 0
+    h_angle = 0  # FIXED: For smooth speed transitions
     obs, bul, pies, lnc, rkt = [], [], [], [], []
 
     while True:
@@ -259,7 +247,6 @@ def game_loop():
         if inv > 0: inv -= 1
         if h_f > 0: h_f -= 1
 
-        # SPEED UP: Check if boss is enraged
         enraged = h_hp <= 2
 
         keys = pygame.key.get_pressed()
@@ -272,28 +259,28 @@ def game_loop():
             if event.type == pygame.KEYDOWN:
                 if event.key == pygame.K_UP and not jump: pvy = -15; jump = True
                 if event.key == pygame.K_DOWN and armed:
-                    rkt.append(pygame.Rect(px + 15, py, 10, 20));
+                    rkt.append(pygame.Rect(px + 15, py, 10, 20))
                     armed = False
                     if shoot_sfx: shoot_sfx.play()
 
-        pvy += 0.8;
+        pvy += 0.8
         py += pvy
         if py + 60 >= SCREEN_HEIGHT - 50: py, jump = SCREEN_HEIGHT - 110, False
         prect = pygame.Rect(px, py, 40, 60)
 
-        # BOSS MOVEMENT: Faster if enraged
+        # FIXED BOSS MOVEMENT: Continuous angle prevents teleporting
         boss_speed = 0.04 if enraged else 0.02
-        hx = (SCREEN_WIDTH // 2) + math.sin(frame * boss_speed) * 250
+        h_angle += boss_speed
+        hx = (SCREEN_WIDTH // 2) + math.sin(h_angle) * 250
         hrect = pygame.Rect(hx - 20, 50, 80, 40);
         h_t += 1
 
-        # BOSS SHOOTING: Faster cooldown if enraged
         shoot_threshold = 45 if enraged else 90
         if (shoot_threshold - 30) < h_t < shoot_threshold and frame % 4 != 0:
             pygame.draw.line(screen, RED, (hx + 30, 80), (px + 20, py + 25), 1)
 
         if h_t >= shoot_threshold:
-            dx, dy = (px + 20) - (hx + 30), (py + 25) - 80;
+            dx, dy = (px + 20) - (hx + 30), (py + 25) - 80
             d = math.hypot(dx, dy)
             if d != 0:
                 bul.append({'r': pygame.Rect(hx + 30, 80, 10, 10), 'vx': (dx / d) * 12, 'vy': (dy / d) * 12})
@@ -312,7 +299,9 @@ def game_loop():
                 h_f = 10;
                 rkt.remove(r)
                 if boss_hit_sfx: boss_hit_sfx.play()
-                if h_hp <= 0: return px, py, True
+                if h_hp <= 0:
+                    stop_music()
+                    return px, py, True
             elif r.bottom < 0:
                 rkt.remove(r)
 
@@ -330,7 +319,9 @@ def game_loop():
                 hp -= 1;
                 inv = 50
                 if hp <= 0:
-                    (death_sfx.play() if death_sfx else None); return px, py, False
+                    stop_music()
+                    if death_sfx: death_sfx.play()
+                    return px, py, False
                 elif hurt_sfx:
                     hurt_sfx.play()
             if b['r'].right < 0 or b['r'].top > SCREEN_HEIGHT: bul.remove(b)
@@ -341,7 +332,9 @@ def game_loop():
                 hp -= 1;
                 inv = 50
                 if hp <= 0:
-                    (death_sfx.play() if death_sfx else None); return px, py, False
+                    stop_music()
+                    if death_sfx: death_sfx.play()
+                    return px, py, False
                 elif hurt_sfx:
                     hurt_sfx.play()
             if o.right < 0: obs.remove(o)
@@ -408,19 +401,55 @@ def end_screen(lx, ly, win):
         clock.tick(FPS)
 
 
+def main_menu():
+    # Only start music if it's not already playing
+    if not pygame.mixer.music.get_busy():
+        play_music()
+
+    while True:
+        screen.fill(WHITE)
+        t = font_large.render("Totally Pointless 3, the spinoff", True, BLACK)
+        screen.blit(t, (SCREEN_WIDTH // 2 - t.get_width() // 2, 80))
+
+        if draw_button("PLAY", SCREEN_WIDTH // 2 - 60, 180, 120, 40, GRAY, GREEN):
+            pygame.time.delay(150)  # Small delay to stabilize state transition
+            return "play"
+        if draw_button("SETTINGS", SCREEN_WIDTH // 2 - 60, 240, 120, 40, GRAY, CYAN):
+            settings_menu()
+        if draw_button("EXIT", SCREEN_WIDTH // 2 - 60, 300, 120, 40, GRAY, RED):
+            return "exit"
+
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                return "exit"
+        pygame.display.flip()
+        clock.tick(FPS)
+
+
 # --- 6. FINAL MAIN RUNNER ---
 splash_screen()
 program_running = True
+
 while program_running:
     choice = main_menu()
+
     if choice == "play":
         in_session = True
         while in_session:
+            # game_loop() now handles play_music() internally at the start
             lx, ly, win = game_loop()
+
+            # end_screen handles its own win/loss logic
             result = end_screen(lx, ly, win)
-            if result == "menu": in_session = False
+
+            if result == "menu":
+                in_session = False
+                # Music will be restarted by the next call to main_menu()
+            elif result == "retry":
+                # Loop continues, game_loop runs again
+                pass
     elif choice == "exit":
         program_running = False
 
-pygame.quit();
+pygame.quit()
 sys.exit()
