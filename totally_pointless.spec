@@ -2,13 +2,14 @@
 
 block_cipher = None
 
-# List your assets here: (Source Folder/File, Destination Folder inside EXE)
+# We use a wildcard to grab everything in the sounds folder
+# Format: (Source Folder, Destination Folder inside EXE)
 added_files = [
     ('assets/sounds/*.wav', 'assets/sounds'),
 ]
 
 a = Analysis(
-    ['totally_pointless.py'],  # REPLACE THIS with your actual filename!
+    ['totally_pointless.py'],  # REPLACE with your filename (e.g., game.py)
     pathex=[],
     binaries=[],
     datas=added_files,
