@@ -13,7 +13,16 @@ SCREEN_WIDTH = 800
 SCREEN_HEIGHT = 500  # Total window height
 FLOOR_Y = 400        # Where the player walks and objects spawn
 FPS = 60
-CONFIG_FILE = "settings.cfg"
+
+# This ensures the config file is saved next to the EXE, not inside the temp folder
+if hasattr(sys, '_MEIPASS'):
+    # Running as EXE
+    BASE_DIR = os.path.dirname(sys.executable)
+else:
+    # Running as .py
+    BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+
+CONFIG_FILE = os.path.join(BASE_DIR, "settings.cfg")
 
 # Colors
 WHITE = (255, 255, 255)
@@ -51,9 +60,14 @@ click_sfx = pie_sfx = launcher_sfx = win_sfx = None
 
 
 def get_asset_path(relative_path):
-    if hasattr(sys, '_MEIPASS'):
-        return os.path.join(sys._MEIPASS, relative_path)
-    return os.path.join(os.path.abspath("."), relative_path)
+    """ Get absolute path to resource, works for dev and for PyInstaller """
+    try:
+        # PyInstaller creates a temp folder and stores path in _MEIPASS
+        base_path = sys._MEIPASS
+    except Exception:
+        base_path = os.path.abspath(".")
+
+    return os.path.join(base_path, relative_path)
 
 
 def load_audio():
