@@ -10,7 +10,8 @@ pygame.init()
 pygame.mixer.init()
 
 SCREEN_WIDTH = 800
-SCREEN_HEIGHT = 400
+SCREEN_HEIGHT = 500  # Total window height
+FLOOR_Y = 400        # Where the player walks and objects spawn
 FPS = 60
 CONFIG_FILE = "settings.cfg"
 
@@ -49,6 +50,12 @@ shoot_sfx = hurt_sfx = boss_hit_sfx = death_sfx = boss_shoot_sfx = None
 click_sfx = pie_sfx = launcher_sfx = win_sfx = None
 
 
+def get_asset_path(relative_path):
+    if hasattr(sys, '_MEIPASS'):
+        return os.path.join(sys._MEIPASS, relative_path)
+    return os.path.join(os.path.abspath("."), relative_path)
+
+
 def load_audio():
     global shoot_sfx, hurt_sfx, boss_hit_sfx, death_sfx, boss_shoot_sfx, click_sfx, pie_sfx, launcher_sfx, win_sfx
     s_vol = get_vol('sfx_volume')
@@ -60,8 +67,8 @@ def load_audio():
     }
 
     def try_load(key):
-        if os.path.exists(files[key]):
-            s = pygame.mixer.Sound(files[key])
+        if os.path.exists(get_asset_path("assets/sounds/" + files[key])):
+            s = pygame.mixer.Sound(get_asset_path("assets/sounds/" + files[key]))
             s.set_volume(s_vol)
             return s
         return None
@@ -78,11 +85,11 @@ def load_audio():
 
 
 def play_music():
-    if os.path.exists("music.wav"):
+    if os.path.exists(get_asset_path("assets/sounds/" + "music.wav")):
         try:
             # Check if music is already playing to avoid redundant loads
             if not pygame.mixer.music.get_busy():
-                pygame.mixer.music.load("music.wav")
+                pygame.mixer.music.load(get_asset_path("assets/sounds/" + "music.wav"))
                 pygame.mixer.music.set_volume(get_vol('music_volume'))
                 pygame.mixer.music.play(-1)
         except pygame.error:
@@ -114,6 +121,26 @@ def draw_button(text, x, y, w, h, inactive_color, active_color):
         if click_sfx: click_sfx.play()
         return True
     return False
+
+
+def draw_ui_tray():
+    # Tray background
+    tray_rect = pygame.Rect(0, FLOOR_Y, SCREEN_WIDTH, 100)
+    pygame.draw.rect(screen, GRAY, tray_rect)
+
+    controls = [
+        ("ARROWS", "Move/Jump"),
+        ("DOWN", "Fire Rocket"),
+        ("PIE", "+1 HP"),
+        ("LAUNCHER", "Arm Rocket")
+    ]
+
+    for i, (key, action) in enumerate(controls):
+        x_pos = 40 + (i * 190)
+        k_txt = font_small.render(key, True, RED)
+        a_txt = font_small.render(f": {action}", True, BLACK)
+        screen.blit(k_txt, (x_pos, FLOOR_Y + 40))
+        screen.blit(a_txt, (x_pos + k_txt.get_width(), FLOOR_Y + 40))
 
 
 def draw_plague_doctor(x, y, is_jumping, moving, dead, frame, armed):
@@ -289,7 +316,8 @@ def game_loop():
         # Gravity and Ground Collision
         pvy += 0.8
         py += pvy
-        if py + 60 >= SCREEN_HEIGHT - 50: py, jump = SCREEN_HEIGHT - 110, False
+        if py + 60 >= FLOOR_Y:
+            py, jump = FLOOR_Y - 60, False
         prect = pygame.Rect(px, py, 40, 60)
 
         # BOSS LOGIC: Continuous angle prevents teleporting
@@ -315,21 +343,22 @@ def game_loop():
         # --- RANDOMIZED SPAWNING LOGIC ---
 
         # 1. Random Obstacles
+        # Obstacles (y = 400 - 30 = 370)
         if frame >= next_obs_tick:
-            obs.append(pygame.Rect(SCREEN_WIDTH, SCREEN_HEIGHT - 80, 30, 30))
+            obs.append(pygame.Rect(SCREEN_WIDTH, FLOOR_Y - 30, 30, 30))
             next_obs_tick = frame + random.randint(40, 100)
 
-        # 2. Random Pies (Gated by Pity and Cooldown)
+        # Pies (y = 400 - 25 = 375)
         if (random.random() < 0.005 and pie_cooldown > MIN_SPAWN_GAP) or pie_pity >= MAX_PITY:
             spawn_x = SCREEN_WIDTH + random.randint(0, 150)
-            pies.append(pygame.Rect(spawn_x, SCREEN_HEIGHT - 75, 30, 20))
+            pies.append(pygame.Rect(spawn_x, FLOOR_Y - 25, 30, 20))
             pie_pity = 0
             pie_cooldown = 0
 
-        # 3. Random Launchers (Gated by Pity and Cooldown)
+        # Launchers (y = 400 - 20 = 380)
         if (random.random() < 0.003 and lnc_cooldown > MIN_SPAWN_GAP) or lnc_pity >= MAX_PITY:
             spawn_x = SCREEN_WIDTH + random.randint(0, 150)
-            lnc.append(pygame.Rect(spawn_x, SCREEN_HEIGHT - 70, 30, 15))
+            lnc.append(pygame.Rect(spawn_x, FLOOR_Y - 20, 30, 15))
             lnc_pity = 0
             lnc_cooldown = 0
 
@@ -390,8 +419,11 @@ def game_loop():
 
         # --- RENDERING ---
 
-        # Ground
-        pygame.draw.line(screen, BLACK, (0, SCREEN_HEIGHT - 50), (SCREEN_WIDTH, SCREEN_HEIGHT - 50), 4)
+        # Draw Ground Line
+        pygame.draw.line(screen, BLACK, (0, FLOOR_Y), (SCREEN_WIDTH, FLOOR_Y), 4)
+
+        # Draw UI Tray (Starting at 400, extending 100px down)
+        draw_ui_tray()
 
         # Proper Hearts (Health) - Using unique variable names to protect Helicopter
         for i in range(hp):
@@ -418,7 +450,7 @@ def game_loop():
         if inv == 0 or frame % 4 != 0:
             draw_plague_doctor(px, py, jump, moving, False, frame, armed)
 
-        pygame.display.flip();
+        pygame.display.flip()
         clock.tick(FPS)
 
 
