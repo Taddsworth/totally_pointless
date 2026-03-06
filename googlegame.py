@@ -54,13 +54,14 @@ def load_audio():
     m_vol = get_vol('music_volume')
     s_vol = get_vol('sfx_volume')
 
+    # Updated to your new music file path
     if os.path.exists("music.wav"):
         pygame.mixer.music.load("music.wav")
         pygame.mixer.music.set_volume(m_vol)
         pygame.mixer.music.play(-1)
 
     files = {
-        "shoot": "rocket.mp3", "hurt": "hurt.wav", "boss_hit": "impact.wav",
+        "shoot": "rocket.wav", "hurt": "hurt.wav", "boss_hit": "impact.wav",
         "death": "death.wav", "boss_shoot": "boss_shoot.wav", "click": "click.wav",
         "pie": "pie.wav", "launcher": "launcher.wav", "win": "win.wav"
     }
@@ -97,7 +98,6 @@ def draw_button(text, x, y, w, h, inactive_color, active_color):
     pygame.draw.rect(screen, BLACK, rect, 2)
     txt = font_small.render(text, True, BLACK)
     screen.blit(txt, (rect.centerx - txt.get_width() // 2, rect.centery - txt.get_height() // 2))
-
     if hover and click[0] == 1:
         if click_sfx: click_sfx.play()
         return True
@@ -106,15 +106,31 @@ def draw_button(text, x, y, w, h, inactive_color, active_color):
 
 def draw_plague_doctor(x, y, is_jumping, moving, dead, frame, armed):
     speed = 0.15
-    swing = math.sin(frame * speed) * 15 if moving and not is_jumping else 0
+    # Calculate regular walking swing
+    swing = math.sin(frame * speed) * 15 if moving and not dead else 0
+
     color = GREEN if armed else BLACK
     if dead: y += 40; swing = 0
-    pygame.draw.line(screen, color, (x + 20, y + 10 if not dead else y + 20),
-                     (x + 20 if not dead else x + 40, y + 30 if not dead else y + 20), 2)
+
+    # 1. Torso/Cape
+    start_p = (x + 20, y + 10 if not dead else y + 20)
+    end_p = (x + 20 if not dead else x + 40, y + 30 if not dead else y + 20)
+    pygame.draw.line(screen, color, start_p, end_p, 2)
+
+    # 2. THE RESTORED LEGS/JUMP ANIMATION
     torso_btm = (x + 20, y + 30)
     if not dead:
-        pygame.draw.line(screen, color, torso_btm, (x + 20 + swing, y + 50), 2)
-        pygame.draw.line(screen, color, torso_btm, (x + 20 - swing, y + 50), 2)
+        if is_jumping:
+            # RESTORED: If jumping, legs are straight down/slightly pulled in
+            # This 'hangs' the character. We remove horizontal offset (swing).
+            pygame.draw.line(screen, color, torso_btm, (x + 13, y + 50), 2)  # Left leg
+            pygame.draw.line(screen, color, torso_btm, (x + 27, y + 50), 2)  # Right leg
+        else:
+            # On the ground: normal swing or standing pose
+            pygame.draw.line(screen, color, torso_btm, (x + 20 + swing, y + 50), 2)
+            pygame.draw.line(screen, color, torso_btm, (x + 20 - swing, y + 50), 2)
+
+    # 3. Head (remains unchanged)
     head_x, head_y = (x + 20 if not dead else x - 10, y - 2 if not dead else y + 20)
     pygame.draw.circle(screen, DARK_GRAY, (head_x, head_y), 10)
     beak = [(head_x + 5, head_y + 4), (head_x + 5, head_y - 6), (head_x + 25, head_y + 7)]
@@ -122,11 +138,14 @@ def draw_plague_doctor(x, y, is_jumping, moving, dead, frame, armed):
     pygame.draw.polygon(screen, color, beak, 1)
 
 
-def draw_helicopter(x, y, frame, flash):
-    c = WHITE if flash > 0 else DARK_GRAY
+def draw_helicopter(x, y, frame, flash, enrage):
+    # Boss flashes red/orange if enraged
+    base_color = (255, 100, 0) if enrage and (frame % 20 < 10) else DARK_GRAY
+    c = WHITE if flash > 0 else base_color
     pygame.draw.ellipse(screen, c, (x, y, 60, 30))
     pygame.draw.ellipse(screen, (100, 150, 255), (x + 35, y + 5, 20, 15))
-    rotor = math.sin(frame * 0.5) * 30
+    rotor_speed = 0.8 if enrage else 0.5
+    rotor = math.sin(frame * rotor_speed) * 30
     pygame.draw.line(screen, BLACK, (x + 30 - rotor, y - 5), (x + 30 + rotor, y - 5), 2)
 
 
@@ -191,13 +210,6 @@ def settings_menu():
             return
         for event in pygame.event.get():
             if event.type == pygame.QUIT: pygame.quit(); sys.exit()
-            if event.type == pygame.MOUSEBUTTONDOWN:
-                if pygame.Rect(580, 150, 60, 30).collidepoint(event.pos):
-                    active_box, input_str = "Music", ""
-                elif pygame.Rect(580, 230, 60, 30).collidepoint(event.pos):
-                    active_box, input_str = "SFX", ""
-                else:
-                    active_box = None
             if event.type == pygame.KEYDOWN and active_box:
                 if event.key == pygame.K_RETURN:
                     try:
@@ -247,6 +259,9 @@ def game_loop():
         if inv > 0: inv -= 1
         if h_f > 0: h_f -= 1
 
+        # SPEED UP: Check if boss is enraged
+        enraged = h_hp <= 2
+
         keys = pygame.key.get_pressed()
         moving = keys[pygame.K_LEFT] or keys[pygame.K_RIGHT]
         if keys[pygame.K_LEFT] and px > 0: px -= 5
@@ -266,11 +281,18 @@ def game_loop():
         if py + 60 >= SCREEN_HEIGHT - 50: py, jump = SCREEN_HEIGHT - 110, False
         prect = pygame.Rect(px, py, 40, 60)
 
-        hx = (SCREEN_WIDTH // 2) + math.sin(frame * 0.02) * 250
+        # BOSS MOVEMENT: Faster if enraged
+        boss_speed = 0.04 if enraged else 0.02
+        hx = (SCREEN_WIDTH // 2) + math.sin(frame * boss_speed) * 250
         hrect = pygame.Rect(hx - 20, 50, 80, 40);
         h_t += 1
-        if 60 < h_t < 90 and frame % 4 != 0: pygame.draw.line(screen, RED, (hx + 30, 80), (px + 20, py + 25), 1)
-        if h_t >= 90:
+
+        # BOSS SHOOTING: Faster cooldown if enraged
+        shoot_threshold = 45 if enraged else 90
+        if (shoot_threshold - 30) < h_t < shoot_threshold and frame % 4 != 0:
+            pygame.draw.line(screen, RED, (hx + 30, 80), (px + 20, py + 25), 1)
+
+        if h_t >= shoot_threshold:
             dx, dy = (px + 20) - (hx + 30), (py + 25) - 80;
             d = math.hypot(dx, dy)
             if d != 0:
@@ -297,7 +319,8 @@ def game_loop():
         for l in lnc[:]:
             l.x -= 7
             if prect.colliderect(l):
-                armed, lnc.remove(l)
+                armed = True;
+                lnc.remove(l)
                 if launcher_sfx: launcher_sfx.play()
 
         for b in bul[:]:
@@ -307,8 +330,7 @@ def game_loop():
                 hp -= 1;
                 inv = 50
                 if hp <= 0:
-                    if death_sfx: death_sfx.play()
-                    return px, py, False
+                    (death_sfx.play() if death_sfx else None); return px, py, False
                 elif hurt_sfx:
                     hurt_sfx.play()
             if b['r'].right < 0 or b['r'].top > SCREEN_HEIGHT: bul.remove(b)
@@ -319,8 +341,7 @@ def game_loop():
                 hp -= 1;
                 inv = 50
                 if hp <= 0:
-                    if death_sfx: death_sfx.play()
-                    return px, py, False
+                    (death_sfx.play() if death_sfx else None); return px, py, False
                 elif hurt_sfx:
                     hurt_sfx.play()
             if o.right < 0: obs.remove(o)
@@ -332,19 +353,23 @@ def game_loop():
                 pies.remove(p)
                 if pie_sfx: pie_sfx.play()
 
+        # Render Game
         pygame.draw.line(screen, BLACK, (0, SCREEN_HEIGHT - 50), (SCREEN_WIDTH, SCREEN_HEIGHT - 50), 4)
         for i in range(hp):
             pygame.draw.circle(screen, RED, (25 + (i * 30), 30), 7)
             pygame.draw.polygon(screen, RED,
                                 [(25 + (i * 30) - 7, 32), (25 + (i * 30) + 17, 32), (25 + (i * 30) + 5, 45)])
+
         pygame.draw.rect(screen, GRAY, (SCREEN_WIDTH // 2 - 100, 20, 200, 15))
         pygame.draw.rect(screen, RED, (SCREEN_WIDTH // 2 - 100, 20, h_hp * 40, 15))
+
         for o in obs: pygame.draw.rect(screen, RED, o)
         for b in bul: pygame.draw.circle(screen, YELLOW, b['r'].center, 5)
         for p in pies: pygame.draw.ellipse(screen, PIE_CRUST, p)
         for l in lnc: pygame.draw.rect(screen, DARK_GRAY, l)
         for r in rkt: pygame.draw.rect(screen, BLACK, r)
-        draw_helicopter(hx, 50, frame, h_f)
+
+        draw_helicopter(hx, 50, frame, h_f, enraged)
         if inv == 0 or frame % 4 != 0: draw_plague_doctor(px, py, jump, moving, False, frame, armed)
         pygame.display.flip();
         clock.tick(FPS)
@@ -388,17 +413,12 @@ splash_screen()
 program_running = True
 while program_running:
     choice = main_menu()
-
     if choice == "play":
         in_session = True
         while in_session:
             lx, ly, win = game_loop()
             result = end_screen(lx, ly, win)
-
-            if result == "menu":
-                in_session = False
-            # if result is "retry", the loop continues and restarts game_loop
-
+            if result == "menu": in_session = False
     elif choice == "exit":
         program_running = False
 
