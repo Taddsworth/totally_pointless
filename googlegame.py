@@ -233,24 +233,40 @@ def settings_menu():
 # --- 5. GAME ENGINE ---
 
 def game_loop():
-    # Restart music for a new session
     play_music()
 
+    # Core Player & Boss Variables
     px, py, pvy, hp, inv, frame = 100, SCREEN_HEIGHT - 110, 0, 3, 0, 0
     jump, armed, h_hp, h_f, h_t = False, False, 5, 0, 0
-    h_angle = 0  # FIXED: For smooth speed transitions
+    h_angle = 0
     obs, bul, pies, lnc, rkt = [], [], [], [], []
+
+    # Spawn Control Variables
+    next_obs_tick = random.randint(40, 100)
+    pie_pity = 0
+    lnc_pity = 0
+    pie_cooldown = 0
+    lnc_cooldown = 0
+
+    MAX_PITY = 8 * FPS  # 8 Seconds Max Wait
+    MIN_SPAWN_GAP = 2 * FPS  # 2 Seconds Min Gap (Anti-Clutter)
 
     while True:
         screen.fill(WHITE)
         frame += 1
+        pie_pity += 1
+        lnc_pity += 1
+        pie_cooldown += 1
+        lnc_cooldown += 1
+
         if inv > 0: inv -= 1
         if h_f > 0: h_f -= 1
 
         enraged = h_hp <= 2
-
         keys = pygame.key.get_pressed()
         moving = keys[pygame.K_LEFT] or keys[pygame.K_RIGHT]
+
+        # Player Movement
         if keys[pygame.K_LEFT] and px > 0: px -= 5
         if keys[pygame.K_RIGHT] and px < SCREEN_WIDTH - 50: px += 5
 
@@ -263,18 +279,20 @@ def game_loop():
                     armed = False
                     if shoot_sfx: shoot_sfx.play()
 
+        # Gravity and Ground Collision
         pvy += 0.8
         py += pvy
         if py + 60 >= SCREEN_HEIGHT - 50: py, jump = SCREEN_HEIGHT - 110, False
         prect = pygame.Rect(px, py, 40, 60)
 
-        # FIXED BOSS MOVEMENT: Continuous angle prevents teleporting
+        # BOSS LOGIC: Continuous angle prevents teleporting
         boss_speed = 0.04 if enraged else 0.02
         h_angle += boss_speed
         hx = (SCREEN_WIDTH // 2) + math.sin(h_angle) * 250
         hrect = pygame.Rect(hx - 20, 50, 80, 40);
         h_t += 1
 
+        # Boss Teasing/Shooting
         shoot_threshold = 45 if enraged else 90
         if (shoot_threshold - 30) < h_t < shoot_threshold and frame % 4 != 0:
             pygame.draw.line(screen, RED, (hx + 30, 80), (px + 20, py + 25), 1)
@@ -287,10 +305,28 @@ def game_loop():
                 if boss_shoot_sfx: boss_shoot_sfx.play()
             h_t = 0
 
-        if frame % 80 == 0:
+        # --- RANDOMIZED SPAWNING LOGIC ---
+
+        # 1. Random Obstacles
+        if frame >= next_obs_tick:
             obs.append(pygame.Rect(SCREEN_WIDTH, SCREEN_HEIGHT - 80, 30, 30))
-            if random.random() < 0.2: pies.append(pygame.Rect(SCREEN_WIDTH + 60, SCREEN_HEIGHT - 75, 30, 20))
-            if random.random() < 0.1: lnc.append(pygame.Rect(SCREEN_WIDTH + 120, SCREEN_HEIGHT - 70, 30, 15))
+            next_obs_tick = frame + random.randint(40, 100)
+
+        # 2. Random Pies (Gated by Pity and Cooldown)
+        if (random.random() < 0.005 and pie_cooldown > MIN_SPAWN_GAP) or pie_pity >= MAX_PITY:
+            spawn_x = SCREEN_WIDTH + random.randint(0, 150)
+            pies.append(pygame.Rect(spawn_x, SCREEN_HEIGHT - 75, 30, 20))
+            pie_pity = 0
+            pie_cooldown = 0
+
+        # 3. Random Launchers (Gated by Pity and Cooldown)
+        if (random.random() < 0.003 and lnc_cooldown > MIN_SPAWN_GAP) or lnc_pity >= MAX_PITY:
+            spawn_x = SCREEN_WIDTH + random.randint(0, 150)
+            lnc.append(pygame.Rect(spawn_x, SCREEN_HEIGHT - 70, 30, 15))
+            lnc_pity = 0
+            lnc_cooldown = 0
+
+        # --- COLLISION & OBJECT MOVEMENT ---
 
         for r in rkt[:]:
             r.y -= 10
@@ -299,9 +335,7 @@ def game_loop():
                 h_f = 10;
                 rkt.remove(r)
                 if boss_hit_sfx: boss_hit_sfx.play()
-                if h_hp <= 0:
-                    stop_music()
-                    return px, py, True
+                if h_hp <= 0: stop_music(); return px, py, True
             elif r.bottom < 0:
                 rkt.remove(r)
 
@@ -311,6 +345,8 @@ def game_loop():
                 armed = True;
                 lnc.remove(l)
                 if launcher_sfx: launcher_sfx.play()
+            elif l.right < 0:
+                lnc.remove(l)
 
         for b in bul[:]:
             b['r'].x += b['vx'];
@@ -319,9 +355,7 @@ def game_loop():
                 hp -= 1;
                 inv = 50
                 if hp <= 0:
-                    stop_music()
-                    if death_sfx: death_sfx.play()
-                    return px, py, False
+                    stop_music(); (death_sfx.play() if death_sfx else None); return px, py, False
                 elif hurt_sfx:
                     hurt_sfx.play()
             if b['r'].right < 0 or b['r'].top > SCREEN_HEIGHT: bul.remove(b)
@@ -332,12 +366,11 @@ def game_loop():
                 hp -= 1;
                 inv = 50
                 if hp <= 0:
-                    stop_music()
-                    if death_sfx: death_sfx.play()
-                    return px, py, False
+                    stop_music(); (death_sfx.play() if death_sfx else None); return px, py, False
                 elif hurt_sfx:
                     hurt_sfx.play()
-            if o.right < 0: obs.remove(o)
+            elif o.right < 0:
+                obs.remove(o)
 
         for p in pies[:]:
             p.x -= 7
@@ -345,25 +378,39 @@ def game_loop():
                 hp = min(3, hp + 1);
                 pies.remove(p)
                 if pie_sfx: pie_sfx.play()
+            elif p.right < 0:
+                pies.remove(p)
 
-        # Render Game
+        # --- RENDERING ---
+
+        # Ground
         pygame.draw.line(screen, BLACK, (0, SCREEN_HEIGHT - 50), (SCREEN_WIDTH, SCREEN_HEIGHT - 50), 4)
-        for i in range(hp):
-            pygame.draw.circle(screen, RED, (25 + (i * 30), 30), 7)
-            pygame.draw.polygon(screen, RED,
-                                [(25 + (i * 30) - 7, 32), (25 + (i * 30) + 17, 32), (25 + (i * 30) + 5, 45)])
 
+        # Proper Hearts (Health) - Using unique variable names to protect Helicopter
+        for i in range(hp):
+            life_x = 35 + (i * 35)
+            life_y = 30
+            pygame.draw.circle(screen, RED, (life_x - 4, life_y), 5)
+            pygame.draw.circle(screen, RED, (life_x + 4, life_y), 5)
+            pygame.draw.polygon(screen, RED,
+                                [(life_x - 9, life_y + 1), (life_x + 9, life_y + 1), (life_x, life_y + 12)])
+
+        # Boss HP Bar
         pygame.draw.rect(screen, GRAY, (SCREEN_WIDTH // 2 - 100, 20, 200, 15))
         pygame.draw.rect(screen, RED, (SCREEN_WIDTH // 2 - 100, 20, h_hp * 40, 15))
 
+        # World Objects
         for o in obs: pygame.draw.rect(screen, RED, o)
         for b in bul: pygame.draw.circle(screen, YELLOW, b['r'].center, 5)
         for p in pies: pygame.draw.ellipse(screen, PIE_CRUST, p)
         for l in lnc: pygame.draw.rect(screen, DARK_GRAY, l)
         for r in rkt: pygame.draw.rect(screen, BLACK, r)
 
+        # Boss & Player
         draw_helicopter(hx, 50, frame, h_f, enraged)
-        if inv == 0 or frame % 4 != 0: draw_plague_doctor(px, py, jump, moving, False, frame, armed)
+        if inv == 0 or frame % 4 != 0:
+            draw_plague_doctor(px, py, jump, moving, False, frame, armed)
+
         pygame.display.flip();
         clock.tick(FPS)
 
